@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Pulse Dodger 2D</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #060913; color: #eef6ff;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud {
+    position: fixed; top: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none; z-index: 3;
+  }
+  .pill {
+    background: rgba(13, 22, 42, 0.82);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 999px; padding: 8px 14px;
+    font-size: 13px; font-weight: 700;
+  }
+  #overlay {
+    position: fixed; inset: 0; z-index: 10;
+    background: rgba(6, 9, 19, 0.86);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .card {
+    width: 100%; max-width: 360px; background: #0d162a;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    border-radius: 20px; padding: 24px; text-align: center;
+  }
+  h1 { margin: 0 0 8px; color: #38bdf8; font-size: 26px; }
+  p { margin: 0 0 18px; color: #9fb3c8; font-size: 14px; line-height: 1.45; }
+  #startBtn {
+    width: 100%; padding: 14px; border: 0; border-radius: 14px;
+    background: linear-gradient(90deg, #0ea5e9, #22d3ee);
+    color: #04101c; font-size: 16px; font-weight: 800; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="pill">SCORE: <span id="score">0</span></div>
+  <div class="pill">BEST: <span id="best">0</span></div>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <h1 id="title">PULSE DODGER</h1>
+    <p id="sub">Screen par left/right drag ya tap karke gold orbs lo aur red blocks se bacho.</p>
+    <button id="startBtn" type="button">PLAY NOW</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const overlay = document.getElementById('overlay');
+  const titleEl = document.getElementById('title');
+  const subEl = document.getElementById('sub');
+  const startBtn = document.getElementById('startBtn');
+
+  const BEST_KEY = 'pulse_dodger_best_v1';
+  let best = Number(localStorage.getItem(BEST_KEY) || 0);
+  bestEl.textContent = best;
+
+  let W = 0, H = 0, dpr = 1;
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  let running = false, score = 0, spawnTimer = 0, speedBoost = 1;
+  let player = { x: 0, y: 0, r: 16, targetX: 0 };
+  let items = [];
+
+  function startGame() {
+    running = true;
+    score = 0;
+    spawnTimer = 0.25;
+    speedBoost = 1;
+    items = [];
+    player.x = W / 2;
+    player.y = H - 110;
+    player.targetX = W / 2;
+    scoreEl.textContent = '0';
+    overlay.style.display = 'none';
+  }
+
+  startBtn.addEventListener('click', startGame);
+  startBtn.addEventListener('touchend', (e) => { e.preventDefault(); startGame(); }, { passive: false });
+
+  function setTargetFromX(x) {
+    player.targetX = Math.max(player.r + 8, Math.min(W - player.r - 8, x));
+  }
+
+  canvas.addEventListener('pointerdown', (e) => { if (running) setTargetFromX(e.clientX); });
+  canvas.addEventListener('pointermove', (e) => { if (running && e.buttons !== 0) setTargetFromX(e.clientX); });
+  canvas.addEventListener('touchmove', (e) => {
+    if (!running || !e.touches[0]) return;
+    setTargetFromX(e.touches[0].clientX);
+  }, { passive: true });
+
+  window.addEventListener('keydown', (e) => {
+    if (!running) return;
+    if (e.key === 'ArrowLeft' || e.key === 'a') setTargetFromX(player.targetX - 48);
+    if (e.key === 'ArrowRight' || e.key === 'd') setTargetFromX(player.targetX + 48);
+  });
+
+  function spawnItem() {
+    const isOrb = Math.random() < 0.42;
+    items.push({
+      x: 24 + Math.random() * Math.max(40, W - 48),
+      y: -24,
+      r: isOrb ? 11 : 17,
+      vy: (180 + Math.random() * 110) * speedBoost,
+      isOrb
+    });
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+
+    ctx.fillStyle = '#060913';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = 'rgba(56,189,248,0.08)';
+    for (let x = 0; x < W; x += 44) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 44) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+    if (running) {
+      player.y = H - 110;
+      player.x += (player.targetX - player.x) * Math.min(1, dt * 16);
+
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnItem();
+        spawnTimer = Math.max(0.24, 0.65 - speedBoost * 0.06);
+      }
+
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.y += it.vy * dt;
+
+        const hit = Math.hypot(it.x - player.x, it.y - player.y) < it.r + player.r;
+        if (hit) {
+          if (it.isOrb) {
+            score += 10;
+            scoreEl.textContent = score;
+            speedBoost = 1 + Math.floor(score / 60) * 0.14;
+            if (score > best) {
+              best = score;
+              localStorage.setItem(BEST_KEY, String(best));
+              bestEl.textContent = best;
+            }
+            items.splice(i, 1);
+            continue;
+          } else {
+            running = false;
+            titleEl.textContent = 'GAME OVER';
+            subEl.textContent = `Score: ${score} • Best: ${best}`;
+            startBtn.textContent = 'PLAY AGAIN';
+            overlay.style.display = 'flex';
+            break;
+          }
+        }
+        if (it.y > H + 40) items.splice(i, 1);
+      }
+    }
+
+    for (const it of items) {
+      ctx.fillStyle = it.isOrb ? '#facc15' : '#f43f5e';
+      ctx.beginPath();
+      if (it.isOrb) ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+      else ctx.roundRect(it.x - it.r, it.y - it.r, it.r * 2, it.r * 2, 6);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y - 20);
+    ctx.lineTo(player.x - 16, player.y + 14);
+    ctx.lineTo(player.x + 16, player.y + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
